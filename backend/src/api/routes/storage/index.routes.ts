@@ -458,6 +458,40 @@ router.get(
   }
 );
 
+// GET /api/storage/buckets/:bucketName/stats - Get object count and total size for a bucket
+router.get(
+  '/buckets/:bucketName/stats',
+  verifyAdmin,
+  async (req: AuthRequest, res: Response, next: NextFunction) => {
+    try {
+      const { bucketName } = req.params;
+      const storageService = StorageService.getInstance();
+
+      const result = await storageService.listObjects(
+        getUserContextFromReq(req),
+        bucketName,
+        undefined,
+        1000,
+        0
+      );
+
+      const totalSize = result.objects.reduce((sum: number, obj: { size?: number }) => sum + (obj.size ?? 0), 0);
+
+      successResponse(res, {
+        bucketName,
+        objectCount: result.total,
+        totalSizeBytes: totalSize,
+      });
+    } catch (error) {
+      if (error instanceof Error && error.message.includes('does not exist')) {
+        next(new AppError(error.message, 404, ERROR_CODES.NOT_FOUND));
+      } else {
+        next(error);
+      }
+    }
+  }
+);
+
 // DELETE /api/storage/buckets/:bucketName - Delete entire bucket (requires auth)
 router.delete(
   '/buckets/:bucketName',
