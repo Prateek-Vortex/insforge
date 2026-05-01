@@ -28,10 +28,22 @@ const triggerSecretsRedeployment = () => {
  * List all secrets (metadata only, no values)
  * GET /api/secrets
  */
-router.get('/', verifyAdmin, async (_req: AuthRequest, res: Response, next: NextFunction) => {
+router.get('/', verifyAdmin, async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
-    const secrets = await secretService.listSecrets();
-    successResponse(res, { secrets });
+    const search = (req.query.search as string | undefined)?.toUpperCase();
+    const includeInactive = req.query.includeInactive === 'true';
+
+    let secrets = await secretService.listSecrets();
+
+    if (!includeInactive) {
+      secrets = secrets.filter((s) => s.isActive !== false);
+    }
+
+    if (search) {
+      secrets = secrets.filter((s) => s.key.includes(search));
+    }
+
+    successResponse(res, { secrets, total: secrets.length });
   } catch (error) {
     next(error);
   }
@@ -277,10 +289,7 @@ router.delete('/:key', verifyAdmin, async (req: AuthRequest, res: Response, next
     // Trigger redeployment without deleted secret
     triggerSecretsRedeployment();
 
-    successResponse(res, {
-      success: true,
-      message: `Secret ${key} has been deleted successfully`,
-    });
+    res.status(204).send();
   } catch (error) {
     next(error);
   }

@@ -256,6 +256,16 @@ router.get(
       const searchQuery = req.query.search as string;
       const limit = Math.min(Math.max(1, parseInt(req.query.limit as string) || 100), 1000);
       const offset = Math.max(0, parseInt(req.query.offset as string) || 0);
+      const sortBy = (req.query.sortBy as string) || 'name';
+      const sortOrder = ((req.query.sortOrder as string) || 'asc').toLowerCase() === 'desc' ? 'desc' : 'asc';
+
+      if (!['name', 'size', 'updatedAt'].includes(sortBy)) {
+        throw new AppError(
+          'Invalid sortBy value. Must be one of: name, size, updatedAt',
+          400,
+          ERROR_CODES.INVALID_INPUT
+        );
+      }
 
       const result = await StorageService.getInstance().listObjects(
         getUserContextFromReq(req),
@@ -265,6 +275,15 @@ router.get(
         offset,
         searchQuery
       );
+
+      if (sortBy !== 'name') {
+        result.objects.sort((a: Record<string, unknown>, b: Record<string, unknown>) => {
+          const aVal = a[sortBy] ?? '';
+          const bVal = b[sortBy] ?? '';
+          const cmp = aVal < bVal ? -1 : aVal > bVal ? 1 : 0;
+          return sortOrder === 'desc' ? -cmp : cmp;
+        });
+      }
 
       successResponse(
         res,
@@ -277,6 +296,8 @@ router.get(
           },
           nextActions:
             'You can use PUT /api/storage/buckets/:bucketName/objects/:objectKey to upload with a specific key, or POST /api/storage/buckets/:bucketName/objects to upload with auto-generated key, and GET /api/storage/buckets/:bucketName/objects/:objectKey to download an object.',
+          sortBy,
+          sortOrder,
         },
         200
       );
@@ -442,11 +463,13 @@ router.get(
 
       const { file, metadata } = result;
 
-      // Set appropriate headers
+      const disposition = req.query.download === 'true' ? 'attachment' : 'inline';
+      const filename = objectKey.split('/').pop() || objectKey;
+
       res.setHeader('Content-Type', metadata.mimeType || 'application/octet-stream');
       res.setHeader('Content-Length', file.length.toString());
+      res.setHeader('Content-Disposition', `${disposition}; filename="${filename}"`);
 
-      // Send object content
       res.send(file);
     } catch (error) {
       if (error instanceof Error && error.message.includes('Invalid')) {
